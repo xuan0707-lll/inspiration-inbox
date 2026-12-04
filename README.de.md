@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · [English](README.en.md) · [Deutsch](README.de.md)
 
-[Vorabversion herunterladen](https://github.com/xuan0707-lll/inspiration-inbox/archive/refs/tags/v0.1.0-alpha.2.zip) · [Kurzbefehl fürs iPhone laden](https://github.com/xuan0707-lll/inspiration-inbox/raw/refs/heads/main/mobile/存到灵感库.shortcut) · [Einrichtung](#einrichtung)
+[Vorabversion herunterladen](https://github.com/xuan0707-lll/inspiration-inbox/archive/refs/tags/v0.1.0-alpha.3.zip) · [Kurzbefehl fürs iPhone laden](https://github.com/xuan0707-lll/inspiration-inbox/raw/refs/heads/main/mobile/存到灵感库.shortcut) · [Einrichtung](#einrichtung)
 
 Das Inspirationsarchiv macht aus Videos und Bildbeiträgen, die du auf dem Smartphone entdeckst, durchsuchbare Obsidian-Notizen. So kannst du sie später beim Schreiben, bei der Arbeit oder in kreativen Projekten mit KI weiterverwenden.
 
@@ -39,6 +39,8 @@ Eine automatische Kategorisierung und Kompatibilitätstests für Windows sind in
 Das Sammeln unterwegs soll auch mit künftigen Versionen unkompliziert bleiben. Hinweise dazu, aus welchen Quellen du Material übernehmen möchtest oder welcher Schritt noch zu umständlich ist, sind in den GitHub Issues willkommen. Sie helfen bei der Auswahl der nächsten Plattformen und Funktionen.
 
 ## Einrichtung
+
+Ab v0.1.0-alpha.3 lädt der Mac den Inhalt von iCloud-Platzhaltern automatisch herunter, bevor er vom iPhone geteilte Inhalte verarbeitet. Für ein Update die neue ZIP-Datei herunterladen, entpacken und auf dem Mac erneut `一键配置.command` ausführen.
 
 Version v0.1.0-alpha.2 behebt den Start des Posteingangs bei der Mac-Anmeldung und prüft den Ordnerzugriff. Das Downloadpaket verwendet derzeit chinesische Datei- und Oberflächennamen. Im Text stehen die deutschen Entsprechungen. Der folgende Tresorname muss für diese Version genau übernommen werden.
 

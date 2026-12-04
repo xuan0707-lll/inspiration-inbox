@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import select
+import subprocess
 import sys
 import tempfile
 import time
@@ -73,7 +74,28 @@ def saved_section(body, heading):
                      if line.strip() and not line.lstrip().startswith(('>', '#', '<!--'))).strip()
 
 
-def archive_completed_share(path, content, digest, share, intent, status, archive):
+# Darwin's SF_DATALESS flag is missing from older versions of Python's stat module.
+SF_DATALESS = 0x40000000
+
+
+def waiting_for_download(path, info, requests):
+    if sys.platform != 'darwin' or not info.st_flags & SF_DATALESS:
+        requests.pop(path, None)
+        return False
+    if path not in requests:
+        requests[path] = time.monotonic() + 60
+        try:
+            result = subprocess.run(['/usr/bin/brctl', 'download', str(path)],
+                                    capture_output=True, text=True, timeout=10)
+        except subprocess.TimeoutExpired:
+            raise OSError(f'{path.name} 请求 iCloud 下载超时') from None
+        if result.returncode:
+            raise OSError(result.stderr.strip() or f'brctl 退出码 {result.returncode}')
+        print(f'{path.name}：已请求 iCloud 下载', file=sys.stderr, flush=True)
+    return True
+
+
+def archive_completed_share(path, content, digest, share, intent, status, archive, download_requests):
     if not status or status['status'] != 'finished':
         return
     url = share_url(share)
@@ -92,6 +114,8 @@ def archive_completed_share(path, content, digest, share, intent, status, archiv
     if Path(raw_name).name != raw_name or not raw_name.endswith('.md'):
         return
     note = path.parent.parent / '视频灵感' / raw_name
+    if waiting_for_download(note, note.stat(), download_requests):
+        return True
     body = note.read_text(encoding='utf-8-sig')
     header = body.split('---\n', 2)
     if len(header) != 3 or header[0]:
@@ -131,9 +155,15 @@ def archive_completed_share(path, content, digest, share, intent, status, archiv
         path.unlink()
 
 
-def scan(directory, jobs):
+def scan(directory, jobs, download_requests, errors):
     incomplete = False
     files = [*directory.glob('*.txt'), *directory.glob('*.md')]
+    now = time.monotonic()
+    for path, deadline in list(download_requests.items()):
+        if now >= deadline:
+            del download_requests[path]
+    for removed in errors.keys() - set(files):
+        del errors[removed]
     for path in sorted(files):
         try:
             if not path.is_file():
@@ -142,6 +172,9 @@ def scan(directory, jobs):
             if info.st_size > 15000:
                 continue
             if time.time_ns() - info.st_mtime_ns < 500_000_000:
+                incomplete = True
+                continue
+            if waiting_for_download(path, info, download_requests):
                 incomplete = True
                 continue
             content = path.read_text(encoding='utf-8-sig').strip()
@@ -172,9 +205,15 @@ def scan(directory, jobs):
                 namespace = 'icloud_multiline_' + namespace
             job = jobs.submit((share, '', intent, False), namespace + digest, dedup_key)
             if video is not None:
-                archive_completed_share(path, content, digest, share, intent, jobs.status(job),
-                                        jobs.database.parent / 'archived-mobile-shares')
-        except (OSError, ValueError):
+                if archive_completed_share(path, content, digest, share, intent, jobs.status(job),
+                                           jobs.database.parent / 'archived-mobile-shares', download_requests):
+                    incomplete = True
+            errors.pop(path, None)
+        except (OSError, ValueError) as error:
+            detail = str(error)
+            if errors.get(path) != detail:
+                print(f'收件箱文件 {path.name} 将重试：{detail}', file=sys.stderr, flush=True)
+                errors[path] = detail
             incomplete = True
     return incomplete
 
@@ -229,10 +268,11 @@ def watch_changes(directory, jobs):
                                         flags=select.KQ_EV_ADD | select.KQ_EV_CLEAR)], 0)
             jobs.on_finished = notify_finished
             retries = 0
+            download_requests, errors = {}, {}
             while True:
                 os.listdir(directory)
                 watch_files(directory, queue, watched)
-                incomplete = scan(directory, jobs)
+                incomplete = scan(directory, jobs, download_requests, errors)
                 # iCloud can replace files without delivering a local vnode notification.
                 timeout = 60
                 if directory not in watched:
@@ -272,8 +312,9 @@ def watch_inbox(directory: Path, jobs):
             if hasattr(select, 'kqueue'):
                 watch_changes(directory, jobs)
             else:
+                download_requests, errors = {}, {}
                 while True:
-                    scan(directory, jobs)
+                    scan(directory, jobs, download_requests, errors)
                     time.sleep(20)
         except OSError as error:
             if str(error) != last_error:

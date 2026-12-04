@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · [English](README.en.md) · [Deutsch](README.de.md)
 
-[Download the preview](https://github.com/xuan0707-lll/inspiration-inbox/archive/refs/tags/v0.1.0-alpha.2.zip) · [Download the iPhone shortcut](https://github.com/xuan0707-lll/inspiration-inbox/raw/refs/heads/main/mobile/存到灵感库.shortcut) · [Setup](#setup)
+[Download the preview](https://github.com/xuan0707-lll/inspiration-inbox/archive/refs/tags/v0.1.0-alpha.3.zip) · [Download the iPhone shortcut](https://github.com/xuan0707-lll/inspiration-inbox/raw/refs/heads/main/mobile/存到灵感库.shortcut) · [Setup](#setup)
 
 Turn videos and image posts you come across on your phone into Obsidian notes you can use with AI for writing, research and creative work.
 
@@ -39,6 +39,8 @@ Automatic categorization and Windows compatibility testing are in preparation. A
 Keeping capture convenient on a phone will remain a priority. Use GitHub Issues to tell us where you would like to collect material from or which step still feels cumbersome. That feedback will help guide platform support and future features.
 
 ## Setup
+
+Starting with v0.1.0-alpha.3, the Mac automatically downloads the contents of iCloud placeholders before processing phone shares. To update an existing installation, download and unzip the new version, then run `一键配置.command` on the Mac again.
 
 Version v0.1.0-alpha.2 fixes inbox startup at Mac login and verifies folder access. The downloadable package currently uses Chinese filenames and interface labels. The names above are their English equivalents. Use the vault name below exactly as shown for this version.
 
