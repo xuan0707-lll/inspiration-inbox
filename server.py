@@ -16,22 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 from capture import VAULT, VISUAL_RANGE, executable, get_platform, has_visual_result, note_filename, process_local_media, process_share, requested_visual_range, save_reference_clip, share_url, web_share_url, write_capture_note
 from watch import watch_forever
 from jobs import CaptureJobs
-from inbox import watch_inbox
-
-
-def simple_note(url, title, intent, pending=False, followed=False):
-    fields = [
-        f'来源: {json.dumps(url, ensure_ascii=False)}',
-        f'标题: {json.dumps(title, ensure_ascii=False)}',
-    ]
-    if followed:
-        fields.append('入口: "特别关注"')
-    note = '\n'.join(['---', *fields, '---', '', '# ' + title, ''])
-    if intent.strip():
-        note += '\n## 我想怎么用\n\n' + intent.strip() + '\n'
-    if pending:
-        note += '\n## 状态\n\n暂未提取口播。原链接已保留。\n'
-    return note
+from inbox import simple_note, watch_inbox
 
 
 def shared_title(share, url):
@@ -82,11 +67,11 @@ def save_tab(share, title, intent, followed, keep_clip=False, recording=None, pa
         return 'needs_media', '已存链接到「视频待处理」，暂未拿到完整口播。'
     outcome = persist_note(source, info, heading, note, folder, intent, keep_clip)
     if info.get('image_result_digest'):
-        return (*outcome, {'image_result_digest': info['image_result_digest']})
+        return (*outcome, {'image_result_digest': info['image_result_digest'], 'note_name': info['note_name']})
     if (intent and folder == '视频灵感' and not info.get('reference_append')
             and not has_visual_result(note, intent)):
         return 'needs_visual', outcome[1] + ' · 口播和备注已保存，画面分析未完成。'
-    return (*outcome, {'video_source': source}) if get_platform(source) else outcome
+    return (*outcome, {'video_source': source, 'note_name': info['note_name']}) if get_platform(source) else outcome
 
 
 def save_recording(share, title, intent, followed, keep_clip, recording, page):
@@ -120,6 +105,7 @@ def persist_note(source, info, heading, note, folder, intent, keep_clip, media=N
     except ValueError as error:
         (path, created), _ = write_capture_note(VAULT / folder, heading, info, source, note, intent)
         detail = str(error)
+    info['note_name'] = path.name
     action = '已保存 ' if created else ('已补充画面参考 ' if info.get('reference_append') else '已存在 ')
     message = action + path.name
     return 'finished', message + (f' · {detail}' if detail else '')

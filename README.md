@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · [English](README.en.md) · [Deutsch](README.de.md)
 
-[下载试用版 ZIP](https://github.com/xuan0707-lll/inspiration-inbox/archive/refs/tags/v0.1.0-alpha.3.zip) · [单独下载 iPhone 快捷指令](https://github.com/xuan0707-lll/inspiration-inbox/raw/refs/heads/main/mobile/存到灵感库.shortcut) · [安装说明](#第一次使用)
+[下载试用版 ZIP](https://github.com/xuan0707-lll/inspiration-inbox/archive/refs/tags/v0.1.0-alpha.4.zip) · [单独下载 iPhone 快捷指令](https://github.com/xuan0707-lll/inspiration-inbox/raw/refs/heads/main/mobile/存到灵感库.shortcut) · [安装说明](#第一次使用)
 
 把手机上刷到的视频和图文整理成 Obsidian 笔记，供 AI 辅助写作、办公和创作时使用。
 
@@ -71,7 +71,7 @@ Mac 后台默认每两分钟检查一次。首次检查只记下当前列表，�
 
 先看手机和 Mac 的「手机分享收件箱」是否都能看到同一条暂存记录。只有手机能看到时，检查两端是否打开了同名 iCloud 库。Mac 已经收到时，再看「视频待处理」和后台日志。平台限制、登录要求、没有可读媒体或超过当前 60 分钟音频转写上限，都可能影响处理。首次试用及升级时，避免同时运行旧版后台。
 
-后台和模型运行在本机，笔记通过你自己的 iCloud 同步。后台仅监听本机回环地址。日志、订阅配置及原件备份在 `~/.local/state/inspiration-inbox/`，其中 `errors.log` 记录启动错误，`archived-mobile-shares/` 保存归档原件，`creators.json` 保存订阅。要停止登录自启，可在终端执行：
+后台和模型运行在本机，笔记通过你自己的 iCloud 同步。后台仅监听本机回环地址。日志、订阅配置及原件备份在 `~/.local/state/inspiration-inbox/`，其中 `errors.log` 记录启动错误，`archived-mobile-shares/` 保存归档原件，`archived-pending/` 保存已归档的待处理提示，`creators.json` 保存订阅。要停止登录自启，可在终端执行：
 
 ```sh
 launchctl bootout "gui/$(id -u)/local.inspiration-inbox"
@@ -80,7 +80,9 @@ rm -f "$HOME/Library/LaunchAgents/local.inspiration-inbox.plist"
 
 ## 版本与授权
 
-从 v0.1.0-alpha.3 起，如果手机分享只同步了文件名，Mac 后台会主动从 iCloud 下载正文，再继续入库。已安装旧版的用户可以下载新版 ZIP，解压后在 Mac 上重新运行「一键配置.command」。
+v0.1.0-alpha.4 修复了部分手机分享在 Mac 登录或从睡眠中恢复后停止重试的问题。原件同步到 Mac 后，请把它留在收件箱，后台会重新检查未完成的任务。核对成品后，后台会备份并移出对应的分享原件和未经修改的链接占位笔记。已安装旧版的用户可以下载新版 ZIP，解压后在 Mac 上重新运行「一键配置.command」。
+
+从 v0.1.0-alpha.3 起，如果手机分享只同步了文件名，Mac 后台会主动从 iCloud 下载正文，再继续入库。
 
 v0.1.0-alpha.2 修复了 Mac 登录后的收件箱自启和权限检查。 v0.1.0-alpha.1 是第一个公开试用版本。已有设备上验证过 B 站从控制中心保存到归档、抖音转写、小红书图文识字，以及特别关注用真实作品模拟首次发现后的入库。新设备的首次安装和跨设备同步仍需要更多机型验证。欢迎在 Issues 中提供平台、复现步骤及已脱敏的报错。
 

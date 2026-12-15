@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · [English](README.en.md) · [Deutsch](README.de.md)
 
-[Vorabversion herunterladen](https://github.com/xuan0707-lll/inspiration-inbox/archive/refs/tags/v0.1.0-alpha.3.zip) · [Kurzbefehl fürs iPhone laden](https://github.com/xuan0707-lll/inspiration-inbox/raw/refs/heads/main/mobile/存到灵感库.shortcut) · [Einrichtung](#einrichtung)
+[Vorabversion herunterladen](https://github.com/xuan0707-lll/inspiration-inbox/archive/refs/tags/v0.1.0-alpha.4.zip) · [Kurzbefehl fürs iPhone laden](https://github.com/xuan0707-lll/inspiration-inbox/raw/refs/heads/main/mobile/存到灵感库.shortcut) · [Einrichtung](#einrichtung)
 
 Das Inspirationsarchiv macht aus Videos und Bildbeiträgen, die du auf dem Smartphone entdeckst, durchsuchbare Obsidian-Notizen. So kannst du sie später beim Schreiben, bei der Arbeit oder in kreativen Projekten mit KI weiterverwenden.
 
@@ -40,7 +40,9 @@ Das Sammeln unterwegs soll auch mit künftigen Versionen unkompliziert bleiben. 
 
 ## Einrichtung
 
-Ab v0.1.0-alpha.3 lädt der Mac den Inhalt von iCloud-Platzhaltern automatisch herunter, bevor er vom iPhone geteilte Inhalte verarbeitet. Für ein Update die neue ZIP-Datei herunterladen, entpacken und auf dem Mac erneut `一键配置.command` ausführen.
+Mit v0.1.0-alpha.4 prüft der Hintergrunddienst nach der Anmeldung oder dem Aufwachen des Mac erneut, welche vom iPhone geteilten Inhalte noch ausstehen. Lass den Eintrag nach der Synchronisierung im Posteingang, damit der Dienst die Verarbeitung erneut versuchen kann. Nach Prüfung der fertigen Notiz archiviert er den ursprünglichen Eintrag und die zugehörige unveränderte Platzhalternotiz mit dem Link. Für ein Update die neue ZIP-Datei herunterladen, entpacken und auf dem Mac erneut `一键配置.command` ausführen.
+
+Ab v0.1.0-alpha.3 lädt der Mac den Inhalt von iCloud-Platzhaltern automatisch herunter, bevor er vom iPhone geteilte Inhalte verarbeitet.
 
 Version v0.1.0-alpha.2 behebt den Start des Posteingangs bei der Mac-Anmeldung und prüft den Ordnerzugriff. Das Downloadpaket verwendet derzeit chinesische Datei- und Oberflächennamen. Im Text stehen die deutschen Entsprechungen. Der folgende Tresorname muss für diese Version genau übernommen werden.
 

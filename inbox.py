@@ -10,9 +10,9 @@ import subprocess
 import sys
 import tempfile
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
-from capture import get_platform, has_visual_result, share_url, web_share_url
+from capture import get_platform, has_visual_result, share_url, video_identity, web_share_url
 
 
 XHS_SHARE_SUFFIX = re.compile(
@@ -60,9 +60,26 @@ def read_share(value):
     return split_share_note(value)
 
 
-def has_saved_reference(body, intent):
-    return (f'\n## 我想怎么用\n\n{intent}\n\n' in body
-            and has_visual_result(body, intent))
+def bili_identity(url):
+    """Ignore known tracking parameters, never a different episode or segment."""
+    parts = urlsplit(url)
+    if parts.hostname not in ('www.bilibili.com', 'm.bilibili.com', 'bilibili.com') or parts.fragment:
+        return None
+    match = re.fullmatch(r'/video/(BV[0-9A-Za-z]+|av\d+)/?', parts.path)
+    if not match:
+        return None
+    return match[1], sorted((k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
+                            if k not in ('share_source', 'share_medium', 'share_plat', 'spm_id_from'))
+
+
+def same_bili_source(url, fields):
+    identity = bili_identity(url)
+    if identity:
+        for field in fields:
+            if field.startswith('来源: "'):
+                source = json.loads(field.split(': ', 1)[1])
+                return get_platform(source) == 'B 站' and bili_identity(source) == identity
+    return False
 
 
 def saved_section(body, heading):
@@ -110,10 +127,13 @@ def archive_completed_share(path, content, digest, share, intent, status, archiv
         prefix.strip()) and re.fullmatch(r'[A-Za-z0-9@./:$ %_-]*', suffix.strip())
     if share != url and not any((default_xhs, default_bili, default_douyin)):
         return
-    raw_name = status['message'].split(' ', 1)[-1].split(' · ', 1)[0]
+    raw_name = status.get('note_name') or re.split(
+        r'(?<=\.md) · ', status['message'].partition(' ')[2], maxsplit=1)[0]
     if Path(raw_name).name != raw_name or not raw_name.endswith('.md'):
         return
     note = path.parent.parent / '视频灵感' / raw_name
+    if note.is_symlink():
+        return
     if waiting_for_download(note, note.stat(), download_requests):
         return True
     body = note.read_text(encoding='utf-8-sig')
@@ -130,13 +150,66 @@ def archive_completed_share(path, content, digest, share, intent, status, archiv
         if (not original_links.intersection(fields) or '内容类型: "图文"' not in fields
                 or not marker or sha256((marker[1:] + result).encode()).hexdigest() != image_digest):
             return
-    elif (not (original_links | {f'来源: {verified}'}).intersection(fields)
-          or not saved_section(header[2], '视频口播全文')):
+    elif not saved_section(header[2], '视频口播全文'):
         return
-    if intent and not has_saved_reference(body, intent):
+    elif not (original_links | {f'来源: {verified}'}).intersection(fields) and not (
+            platform == 'B 站' and same_bili_source(url, fields)):
         return
+    if intent:
+        if f'\n## 我想怎么用\n\n{intent}\n\n' not in header[2]:
+            return
+        # Legacy captures predate visual analysis. Image posts use the OCR
+        # digest above. Modern video captures must still have the requested frames.
+        if not image_digest and (status.get('video_source') or '视频编号: ' in header[1]
+                                 or '<!-- inspiration-reference:' in body):
+            if not has_visual_result(body, intent):
+                return
     original = path.read_bytes()
     if original.decode('utf-8-sig').replace('\r\n', '\n').replace('\r', '\n').strip() != content:
+        return
+    try:
+        archive_pending(path.parent.parent, url, intent, archive.parent / 'archived-pending')
+    except (OSError, ValueError) as error:
+        print(f'保留待处理笔记：{type(error).__name__}', file=sys.stderr, flush=True)
+    archive_verified(path, original, digest, archive)
+
+
+def simple_note(url, title, intent, pending=False, followed=False):
+    fields = [
+        f'来源: {json.dumps(url, ensure_ascii=False)}',
+        f'标题: {json.dumps(title, ensure_ascii=False)}',
+    ]
+    if followed:
+        fields.append('入口: "特别关注"')
+    note = '\n'.join(['---', *fields, '---', '', '# ' + title, ''])
+    if intent.strip():
+        note += '\n## 我想怎么用\n\n' + intent.strip() + '\n'
+    if pending:
+        note += '\n## 状态\n\n暂未提取口播。原链接已保留。\n'
+    return note
+
+
+def archive_pending(vault, url, intent, archive):
+    """Only retire untouched link-only stubs after verifying the matching result."""
+    suffix = f' [{get_platform(url)} {video_identity({}, url)}].md'
+    directory = vault / '视频待处理'
+    if directory.is_symlink() or not directory.is_dir():
+        return
+    for path in directory.iterdir():
+        if not path.name.endswith(suffix) or path.is_symlink() or not path.is_file():
+            continue
+        raw = path.read_bytes()
+        lines = raw.decode().splitlines()
+        if len(lines) < 3 or not lines[2].startswith('标题: "'):
+            continue
+        title = json.loads(lines[2][4:])
+        expected = simple_note(url, title, intent, pending=True).encode()
+        if raw == expected:
+            archive_verified(path, raw, sha256(raw).hexdigest(), archive)
+
+
+def archive_verified(path, original, digest, archive):
+    if path.is_symlink():
         return
     archive.mkdir(parents=True, exist_ok=True)
     target = archive / f'{digest}-{path.name}'
@@ -155,7 +228,7 @@ def archive_completed_share(path, content, digest, share, intent, status, archiv
         path.unlink()
 
 
-def scan(directory, jobs, download_requests, errors):
+def scan(directory, jobs, download_requests, errors, resumed_at=None):
     incomplete = False
     files = [*directory.glob('*.txt'), *directory.glob('*.md')]
     now = time.monotonic()
@@ -166,7 +239,7 @@ def scan(directory, jobs, download_requests, errors):
         del errors[removed]
     for path in sorted(files):
         try:
-            if not path.is_file():
+            if path.is_symlink() or not path.is_file():
                 continue
             info = path.stat()
             if info.st_size > 15000:
@@ -203,7 +276,8 @@ def scan(directory, jobs, download_requests, errors):
                     and content.startswith('灵感分享 v1\n')
                     and share != content.rsplit('\n---分享链接---\n', 1)[-1].strip()):
                 namespace = 'icloud_multiline_' + namespace
-            job = jobs.submit((share, '', intent, False), namespace + digest, dedup_key)
+            job = jobs.submit((share, '', intent, False), namespace + digest, dedup_key,
+                              from_inbox=True, resumed_at=resumed_at)
             if video is not None:
                 if archive_completed_share(path, content, digest, share, intent, jobs.status(job),
                                            jobs.database.parent / 'archived-mobile-shares', download_requests):
@@ -269,12 +343,21 @@ def watch_changes(directory, jobs):
             jobs.on_finished = notify_finished
             retries = 0
             download_requests, errors = {}, {}
+            resumed_at = last_scan = time.time()
             while True:
+                now = time.time()
+                # Reconcile after a long gap even without a filesystem event.
+                if now - last_scan > 90:
+                    resumed_at = now
+                    retries = 0
+                    download_requests.clear()
+                    print('恢复收件箱扫描，重新检查未完成的分享。', file=sys.stderr, flush=True)
+                last_scan = now
                 os.listdir(directory)
                 watch_files(directory, queue, watched)
-                incomplete = scan(directory, jobs, download_requests, errors)
+                incomplete = scan(directory, jobs, download_requests, errors, resumed_at)
                 # iCloud can replace files without delivering a local vnode notification.
-                timeout = 60
+                timeout = 30
                 if directory not in watched:
                     timeout = 2
                 elif incomplete and retries < 6:
@@ -316,7 +399,9 @@ def watch_inbox(directory: Path, jobs):
                 while True:
                     scan(directory, jobs, download_requests, errors)
                     time.sleep(20)
-        except OSError as error:
+        except Exception as error:
+            # A transient SQLite or watcher error must not permanently stop
+            # just the inbox thread while launchd sees a healthy HTTP server.
             if str(error) != last_error:
                 print(f'收件箱暂不可用，将重试：{error}', file=sys.stderr, flush=True)
                 last_error = str(error)
