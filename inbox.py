@@ -1,18 +1,23 @@
 """Ingest share files synced by iCloud into the local capture queue."""
 from contextlib import closing
+import fcntl
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import re
 import select
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
 from urllib.parse import parse_qsl, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from capture import get_platform, has_visual_result, share_url, video_identity, web_share_url
+from capture import (MOBILE_USER_AGENT, get_bytes, get_platform, has_visual_result, share_url,
+                     video_identity, web_share_url)
+from watch import douyin_creator_links
 
 
 XHS_SHARE_SUFFIX = re.compile(
@@ -228,6 +233,88 @@ def archive_verified(path, original, digest, archive):
         path.unlink()
 
 
+JINGXUAN_AUTHOR = re.compile(r'^/m/user/([0-9]{1,24})/?$')
+
+
+class DouyinShareRedirects(HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        if get_platform(new_url) != '抖音':
+            raise ValueError('抖音分享链接跳转到了其他网站。')
+        return super().redirect_request(request, response, code, message, headers, new_url)
+
+
+def followed_author(share):
+    """Return the 精选 author page URL when the share is an author page, else None."""
+    try:
+        url = share_url(share)
+    except ValueError:
+        return None
+    parts = urlsplit(url)
+    if parts.hostname == 'jingxuan.douyin.com' and JINGXUAN_AUTHOR.fullmatch(parts.path):
+        return f'https://jingxuan.douyin.com/m/user/{JINGXUAN_AUTHOR.fullmatch(parts.path)[1]}'
+    if parts.hostname != 'v.douyin.com' and not (parts.hostname or '').endswith('iesdouyin.com'):
+        return None
+    opener = build_opener(DouyinShareRedirects())
+    with opener.open(Request(url, headers={'User-Agent': MOBILE_USER_AGENT}), timeout=12) as response:
+        target = urlsplit(response.geturl())
+    if target.hostname not in ('www.iesdouyin.com', 'iesdouyin.com') or not target.path.startswith('/share/user/'):
+        return None
+    try:
+        activity = json.loads(dict(parse_qsl(target.query)).get('activity_info') or '{}')
+        author = str(activity.get('social_author_id') or '')
+    except (ValueError, AttributeError):
+        author = ''
+    if not re.fullmatch(r'[0-9]{1,24}', author):
+        raise ValueError('抖音分享链接没有带有作者编号，请在抖音精选的作者主页重新分享。')
+    return f'https://jingxuan.douyin.com/m/user/{author}'
+
+
+def follow_author(state, url):
+    """Add a 精选 author page to creators.json; return False when already followed."""
+    path = state / 'creators.json'
+    with (state / 'creators.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        sources = json.loads(path.read_text(encoding='utf-8'))
+        if not isinstance(sources, list):
+            raise ValueError('特别关注配置格式不正确。')
+        if any(isinstance(source, dict) and source.get('url') == url for source in sources):
+            return False
+        douyin_creator_links(url, get_bytes)
+        sources.append({'kind': 'douyin-creator', 'url': url})
+        with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as temporary:
+            json.dump(sources, temporary, indent=2)
+        os.replace(temporary.name, path)
+    return True
+
+
+UNFOLLOW_INTENT = '取消关注'
+
+
+def unfollow_author(state, url):
+    """Stop following a 精选 author page; return False when it was not followed."""
+    path = state / 'creators.json'
+    with (state / 'creators.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        sources = json.loads(path.read_text(encoding='utf-8'))
+        if not isinstance(sources, list):
+            raise ValueError('特别关注配置格式不正确。')
+        remaining = [source for source in sources
+                     if not (isinstance(source, dict) and source.get('url') == url)]
+        if len(remaining) == len(sources):
+            return False
+        with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as temporary:
+            json.dump(remaining, temporary, indent=2)
+        os.replace(temporary.name, path)
+    database = state / 'follow.sqlite'
+    if database.exists():
+        with closing(sqlite3.connect(database, timeout=5)) as connection, connection:
+            tables = {row[0] for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'")}
+            if 'sources' in tables:
+                connection.execute('DELETE FROM sources WHERE url = ?', (url,))
+    return True
+
+
 def scan(directory, jobs, download_requests, errors, resumed_at=None):
     incomplete = False
     files = [*directory.glob('*.txt'), *directory.glob('*.md')]
@@ -257,6 +344,21 @@ def scan(directory, jobs, download_requests, errors, resumed_at=None):
                 continue
             share, intent = read_share(content)
             web_share_url(share)
+            digest = sha256(content.encode()).hexdigest()
+            follow = followed_author(share)
+            if follow:
+                state = jobs.database.parent
+                if intent.strip() == UNFOLLOW_INTENT:
+                    removed = unfollow_author(state, follow)
+                    print(f'特别关注：{"已取消关注" if removed else "未在关注中"} {follow}',
+                          file=sys.stderr, flush=True)
+                else:
+                    added = follow_author(state, follow)
+                    print(f'特别关注：{"已关注" if added else "已在关注中"} {follow}',
+                          file=sys.stderr, flush=True)
+                archive_verified(path, path.read_bytes(), digest, state / 'archived-mobile-shares')
+                errors.pop(path, None)
+                continue
             dedup_key = None
             video = None
             try:
@@ -268,7 +370,6 @@ def scan(directory, jobs, download_requests, errors, resumed_at=None):
                         video.hostname == 'v.douyin.com' or re.fullmatch(r'/video/\d+/?', video.path)):
                     url = video._replace(query='', fragment='').geturl().rstrip('/')
                     dedup_key = 'icloud_video_' + sha256(f'{url}\n{intent}'.encode()).hexdigest()
-            digest = sha256(content.encode()).hexdigest()
             namespace = 'icloud_visual_' if intent and not content.startswith('灵感分享 v1\n') else 'icloud_'
             if video is not None and get_platform(video.geturl()) == '小红书':
                 namespace = 'icloud_xhs_media_v2_' + namespace
